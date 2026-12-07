@@ -123,7 +123,7 @@ extension GameModeTypeExt on GameModeType {
       case GameModeType.dailyChallenge:
         return 10;
       case GameModeType.practiceMode:
-        return 15;
+        return 20;
       case GameModeType.examMode:
         return 20;
       case GameModeType.brainBattle:

@@ -1,14 +1,24 @@
 import 'dart:math';
 import '../reasoning_models/reasoning_question.dart';
 import '../reasoning_models/reasoning_topic.dart';
-import 'question_bank_part1.dart';
-import 'question_bank_part2.dart';
+import 'banks/advanced_bank.dart';
+import 'banks/analytical_bank.dart';
+import 'banks/logical_bank.dart';
+import 'banks/mathematical_bank.dart';
+import 'banks/nonverbal_bank.dart';
+import 'banks/verbal_bank.dart';
 
 class ReasoningQuestionBank {
-  static List<ReasoningQuestion> get builtInQuestions => [
-        ...QuestionBankPart1.questions,
-        ...QuestionBankPart2.questions,
-      ];
+  static final List<ReasoningQuestion> _cachedBuiltIn = [
+    ...VerbalBank.build(),
+    ...LogicalBank.build(),
+    ...AnalyticalBank.build(),
+    ...NonVerbalBank.build(),
+    ...MathematicalBank.build(),
+    ...AdvancedBank.build(),
+  ];
+
+  static List<ReasoningQuestion> get builtInQuestions => _cachedBuiltIn;
 
   /// Builds a rich session question list combining DB/imported questions for [topicId]
   /// with procedural competitive-exam puzzles so every mode gets [targetCount] questions.

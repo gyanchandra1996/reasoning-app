@@ -16,24 +16,45 @@ import 'package:reasoning_arena/reasoning_services/reasoning_question_bank.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('All 70 topics exist across 6 categories and have questions', () {
+  test('All 70 topics exist and each topic has 20 valid bilingual questions (1400 total)', () {
     expect(ReasoningTopicsCatalog.allTopics.length, 70);
     for (final cat in ReasoningCategory.values) {
       expect(ReasoningTopicsCatalog.byCategory(cat).isNotEmpty, true);
     }
 
     final builtIn = ReasoningQuestionBank.builtInQuestions;
+    expect(builtIn.length, 1400);
+
+    final seenIds = <String>{};
+    for (final q in builtIn) {
+      expect(seenIds.add(q.id), true, reason: 'Duplicate question id ${q.id}');
+      expect(q.options.length, 4, reason: 'Question ${q.id} must have 4 options');
+      expect(
+        q.options.toSet().length,
+        4,
+        reason: 'Question ${q.id} options must be distinct: ${q.options}',
+      );
+      expect(q.correctIndex >= 0 && q.correctIndex < 4, true);
+      expect(q.question.isNotEmpty, true);
+      expect(q.questionHi.isNotEmpty, true);
+      expect(q.explanation.isNotEmpty, true);
+      expect(q.shortcutTrick.isNotEmpty, true);
+      expect(q.hint.isNotEmpty, true);
+    }
+
     for (final topic in ReasoningTopicsCatalog.allTopics) {
+      final topicCount = builtIn.where((q) => q.topicId == topic.id).length;
+      expect(
+        topicCount,
+        20,
+        reason: 'Topic ${topic.id} should have exactly 20 built-in questions',
+      );
       final session = ReasoningQuestionBank.buildSessionQuestions(
         topicId: topic.id,
         availableDbQuestions: builtIn,
-        targetCount: 5,
+        targetCount: 20,
       );
-      expect(
-        session.isNotEmpty,
-        true,
-        reason: 'Topic ${topic.id} should produce session questions',
-      );
+      expect(session.length, 20);
     }
   });
 
@@ -165,9 +186,18 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 950));
 
     expect(find.text('Syllogism Venn Lab'), findsOneWidget);
     expect(find.text('Submit'), findsOneWidget);
+
+    await tester.tap(find.text('A'));
+    await tester.pump();
+    await tester.tap(find.text('Submit'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Solution & Explanation'), findsOneWidget);
   });
 }

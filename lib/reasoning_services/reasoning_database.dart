@@ -17,7 +17,11 @@ class ReasoningDatabase {
     final fullPath = p.join(dbPath, 'reasoning_arena.db');
     _db = await openDatabase(
       fullPath,
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        _db = db;
+        await seedBuiltInQuestions();
+      },
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE questions (

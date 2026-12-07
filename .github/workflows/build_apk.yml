@@ -53,7 +53,15 @@ jobs:
           fi
 
       - name: Run Unit & Widget Tests
-        run: flutter test
+        run: |
+          set -o pipefail
+          if ! flutter test --reporter expanded 2>&1 | tee test_output.log; then
+            echo "## ❌ Flutter Test Failures" >> $GITHUB_STEP_SUMMARY
+            echo '```text' >> $GITHUB_STEP_SUMMARY
+            tail -n 120 test_output.log >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
 
       - name: Build Standalone Release APK
         run: |
