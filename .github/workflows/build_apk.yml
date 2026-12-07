@@ -60,6 +60,7 @@ jobs:
             echo '```text' >> $GITHUB_STEP_SUMMARY
             tail -n 120 test_output.log >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
+            echo "::error::$(tail -n 25 test_output.log | tr '\n' ' ')"
             exit 1
           fi
 
