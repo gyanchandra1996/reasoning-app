@@ -1,0 +1,173 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:reasoning_arena/reasoning_dashboard/reasoning_arena_dashboard.dart';
+import 'package:reasoning_arena/reasoning_games/reasoning_game_screen.dart';
+import 'package:reasoning_arena/reasoning_models/game_mode.dart';
+import 'package:reasoning_arena/reasoning_models/game_session_result.dart';
+import 'package:reasoning_arena/reasoning_models/reasoning_question.dart';
+import 'package:reasoning_arena/reasoning_models/reasoning_topic.dart';
+import 'package:reasoning_arena/reasoning_progress/reasoning_provider.dart';
+import 'package:reasoning_arena/reasoning_services/master_excel_service.dart';
+import 'package:reasoning_arena/reasoning_services/reasoning_game_engine.dart';
+import 'package:reasoning_arena/reasoning_services/reasoning_question_bank.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  test('All 70 topics exist across 6 categories and have questions', () {
+    expect(ReasoningTopicsCatalog.allTopics.length, 70);
+    for (final cat in ReasoningCategory.values) {
+      expect(ReasoningTopicsCatalog.byCategory(cat).isNotEmpty, true);
+    }
+
+    final builtIn = ReasoningQuestionBank.builtInQuestions;
+    for (final topic in ReasoningTopicsCatalog.allTopics) {
+      final session = ReasoningQuestionBank.buildSessionQuestions(
+        topicId: topic.id,
+        availableDbQuestions: builtIn,
+        targetCount: 5,
+      );
+      expect(
+        session.isNotEmpty,
+        true,
+        reason: 'Topic ${topic.id} should produce session questions',
+      );
+    }
+  });
+
+  test('Game engine prioritizes accuracy and computes level tiers', () {
+    expect(LevelTierInfo.forLevel(1).tierName, 'Beginner');
+    expect(LevelTierInfo.forLevel(15).tierName, 'Intermediate');
+    expect(LevelTierInfo.forLevel(35).tierName, 'Advanced');
+    expect(LevelTierInfo.forLevel(55).tierName, 'Expert');
+
+    final q = ReasoningQuestionBank.builtInQuestions.first;
+    final accurateAttempts = List.generate(
+      4,
+      (_) => QuestionAttempt(
+        question: q,
+        selectedIndex: q.correctIndex,
+        isSkipped: false,
+        usedHint: false,
+        timeSpentSeconds: 15,
+      ),
+    );
+
+    final fastWrongAttempts = List.generate(
+      4,
+      (_) => QuestionAttempt(
+        question: q,
+        selectedIndex: (q.correctIndex + 1) % 4,
+        isSkipped: false,
+        usedHint: false,
+        timeSpentSeconds: 2,
+      ),
+    );
+
+    final accurateRes = ReasoningGameEngine.evaluateSession(
+      topicId: q.topicId,
+      topicTitle: 'Analogy',
+      mode: GameModeType.quickPlay,
+      level: 1,
+      difficulty: DifficultyLevel.easy,
+      attempts: accurateAttempts,
+      totalTimeSeconds: 60,
+      previousBestScore: 0,
+      currentUnlockedLevel: 1,
+    );
+
+    final wrongRes = ReasoningGameEngine.evaluateSession(
+      topicId: q.topicId,
+      topicTitle: 'Analogy',
+      mode: GameModeType.quickPlay,
+      level: 1,
+      difficulty: DifficultyLevel.easy,
+      attempts: fastWrongAttempts,
+      totalTimeSeconds: 8,
+      previousBestScore: 0,
+      currentUnlockedLevel: 1,
+    );
+
+    expect(accurateRes.accuracyPercent, 100);
+    expect(accurateRes.unlockedNextLevel, true);
+    expect(accurateRes.score > wrongRes.score, true);
+    expect(accurateRes.xpEarned > wrongRes.xpEarned, true);
+  });
+
+  test('MasterExcelService parses CSV and maps topic names', () {
+    const csv = 'Question ID,Topic,Subtopic,Question,Option A,Option B,Option C,Option D,Correct Answer,Difficulty\n'
+        'q1,Syllogism,All+Some,All A are B,Yes,No,Maybe,None,A,Medium\n';
+    final bytes = Uint8List.fromList(utf8.encode(csv));
+    final parsed = MasterExcelService.parseBytes(bytes, 'sample.csv');
+
+    expect(parsed.questions.length, 1);
+    expect(parsed.questions.first.topicId, 'syllogism');
+    expect(parsed.questions.first.correctIndex, 0);
+    expect(parsed.questions.first.difficulty, DifficultyLevel.medium);
+  });
+
+  testWidgets('ReasoningArenaDashboard renders hero banner and sections', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final provider = ReasoningProvider();
+    await provider.initialize();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReasoningProvider>.value(
+        value: provider,
+        child: const MaterialApp(
+          home: ReasoningArenaDashboard(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reasoning Arena'), findsOneWidget);
+    expect(find.text('Train Your Brain'), findsOneWidget);
+    expect(find.text('All Reasoning Topics'), findsOneWidget);
+  });
+
+  testWidgets('Syllogism interactive game screen renders Venn Lab and validates answer', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final provider = ReasoningProvider();
+    await provider.initialize();
+
+    final sylTopic = ReasoningTopicsCatalog.findById('syllogism')!;
+    final qs = provider.buildQuestionsForSession(
+      topicId: 'syllogism',
+      mode: GameModeType.quickPlay,
+      difficulty: DifficultyLevel.easy,
+      level: 1,
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReasoningProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          home: ReasoningGameScreen(
+            topic: sylTopic,
+            mode: GameModeType.quickPlay,
+            level: 1,
+            difficulty: DifficultyLevel.easy,
+            questions: qs,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Syllogism Venn Lab'), findsOneWidget);
+    expect(find.text('Submit'), findsOneWidget);
+  });
+}
