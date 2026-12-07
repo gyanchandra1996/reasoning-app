@@ -48,7 +48,8 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
   @override
   void initState() {
     super.initState();
-    _remainingCountdown = _current.timeLimitSeconds;
+    final mult = context.read<ReasoningProvider>().timerMultiplier;
+    _remainingCountdown = (_current.timeLimitSeconds * mult).round().clamp(10, 300);
     _startTimer();
   }
 
@@ -78,17 +79,21 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
 
   void _selectOption(int idx) {
     if (_submitted) return;
-    HapticFeedback.selectionClick();
+    if (context.read<ReasoningProvider>().hapticEnabled) {
+      HapticFeedback.selectionClick();
+    }
     setState(() => _selectedOption = idx);
   }
 
   void _submitAnswer() {
     if (_selectedOption == null || _submitted) return;
     final correct = _selectedOption == _current.correctIndex;
-    if (correct) {
-      HapticFeedback.lightImpact();
-    } else {
-      HapticFeedback.mediumImpact();
+    if (context.read<ReasoningProvider>().hapticEnabled) {
+      if (correct) {
+        HapticFeedback.lightImpact();
+      } else {
+        HapticFeedback.mediumImpact();
+      }
     }
     setState(() {
       _submitted = true;
@@ -107,7 +112,9 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
 
   void _skipQuestion() {
     if (_submitted) return;
-    HapticFeedback.selectionClick();
+    if (context.read<ReasoningProvider>().hapticEnabled) {
+      HapticFeedback.selectionClick();
+    }
     _attempts.add(
       QuestionAttempt(
         question: _current,
@@ -122,13 +129,14 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
 
   Future<void> _advanceOrFinish() async {
     if (_index + 1 < widget.questions.length) {
+      final mult = context.read<ReasoningProvider>().timerMultiplier;
       setState(() {
         _index++;
         _selectedOption = null;
         _submitted = false;
         _showHint = false;
         _questionSeconds = 0;
-        _remainingCountdown = _current.timeLimitSeconds;
+        _remainingCountdown = (_current.timeLimitSeconds * mult).round().clamp(10, 300);
       });
     } else {
       _timer?.cancel();
@@ -201,6 +209,18 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: provider.isBookmarked(_current.id) ? 'Remove Bookmark' : 'Bookmark Question',
+            onPressed: () => provider.toggleBookmark(_current.id),
+            icon: Icon(
+              provider.isBookmarked(_current.id)
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              color: provider.isBookmarked(_current.id)
+                  ? ArenaTheme.primaryPurple
+                  : null,
+            ),
+          ),
           IconButton(
             tooltip: 'Switch Language',
             onPressed: provider.cycleLanguage,
@@ -352,8 +372,8 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
                           const SizedBox(height: 6),
                           Text(
                             qText,
-                            style: const TextStyle(
-                              fontSize: 15.5,
+                            style: TextStyle(
+                              fontSize: 15.5 * provider.questionFontScale,
                               height: 1.4,
                               fontWeight: FontWeight.w700,
                               color: ArenaTheme.textDark,
@@ -506,7 +526,7 @@ class _ReasoningGameScreenState extends State<ReasoningGameScreen> {
                               expText,
                               style: const TextStyle(fontSize: 13, height: 1.4),
                             ),
-                            if (trickText.isNotEmpty) ...[
+                            if (trickText.isNotEmpty && provider.autoShowTrick) ...[
                               const SizedBox(height: 8),
                               Container(
                                 width: double.infinity,

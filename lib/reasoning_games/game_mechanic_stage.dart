@@ -3,6 +3,7 @@ import '../reasoning_models/reasoning_question.dart';
 import '../reasoning_models/reasoning_topic.dart';
 import '../reasoning_widgets/interactive_coding_keyboard.dart';
 import '../reasoning_widgets/interactive_direction_grid.dart';
+import '../reasoning_widgets/interactive_drag_order.dart';
 import '../reasoning_widgets/interactive_family_tree.dart';
 import '../reasoning_widgets/interactive_nonverbal_studios.dart';
 import '../reasoning_widgets/interactive_number_matrix_widgets.dart';
@@ -149,6 +150,15 @@ class GameMechanicStage extends StatelessWidget {
     if (specType == 'figure_studio' || mechanic == GameMechanic.figureStudio) {
       return NonVerbalFigureStudio(
         kind: spec?['kind']?.toString() ?? 'count_triangles_4',
+      );
+    }
+
+    if (specType == 'drag_order' || mechanic == GameMechanic.dragDropOrder) {
+      final items = (spec?['items'] as List?)?.map((e) => '$e').toList() ??
+          const ['1st', '2nd', '3rd', '4th'];
+      return InteractiveDragOrderWidget(
+        title: 'Drag & Drop Order Scratchpad',
+        items: items,
       );
     }
 

@@ -15,6 +15,8 @@ class ReasoningProvider extends ChangeNotifier {
   String? errorMessage;
 
   String playerName = 'Aspirant';
+  int avatarIndex = 0;
+  String targetExam = 'SSC';
   int totalXp = 0;
   int coins = 50;
   int dailyStreak = 1;
@@ -23,6 +25,13 @@ class ReasoningProvider extends ChangeNotifier {
   int totalCorrectAnswers = 0;
   int masteredMistakesCount = 0;
   bool dailyChallengeDoneToday = false;
+
+  int dailyGoalQuestions = 20;
+  int todayQuestionsSolved = 0;
+  bool hapticEnabled = true;
+  bool autoShowTrick = true;
+  double timerMultiplier = 1.0;
+  double questionFontScale = 1.0;
 
   AppLanguage language = AppLanguage.bilingual;
   String searchQuery = '';
@@ -33,11 +42,25 @@ class ReasoningProvider extends ChangeNotifier {
   Map<String, TopicProgress> _topicProgress = {};
   List<MistakeRecord> _mistakes = [];
   List<ContinuePlayingItem> _continuePlaying = [];
+  List<String> _bookmarkedIds = [];
 
   List<ReasoningQuestion> get allQuestions => _allQuestions;
   Map<String, TopicProgress> get topicProgressMap => _topicProgress;
   List<MistakeRecord> get mistakes => _mistakes;
   List<ContinuePlayingItem> get continuePlaying => _continuePlaying;
+  List<String> get bookmarkedIds => _bookmarkedIds;
+  int get importedQuestionsCount => _allQuestions.where((q) => q.isImported).length;
+
+  bool isBookmarked(String questionId) => _bookmarkedIds.contains(questionId);
+
+  List<ReasoningQuestion> get bookmarkedQuestions {
+    final idSet = _bookmarkedIds.toSet();
+    return _allQuestions.where((q) => idSet.contains(q.id)).toList();
+  }
+
+  double get dailyGoalProgress => dailyGoalQuestions <= 0
+      ? 0
+      : (todayQuestionsSolved / dailyGoalQuestions).clamp(0.0, 1.0);
 
   int get playerLevel => (totalXp ~/ 250) + 1;
   double get levelProgressPercent => ((totalXp % 250) / 250.0).clamp(0.0, 1.0);
@@ -106,6 +129,8 @@ class ReasoningProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       playerName = prefs.getString('ra_player_name') ?? 'Aspirant';
+      avatarIndex = prefs.getInt('ra_avatar_index') ?? 0;
+      targetExam = prefs.getString('ra_target_exam') ?? 'SSC';
       totalXp = prefs.getInt('ra_total_xp') ?? 0;
       coins = prefs.getInt('ra_coins') ?? 50;
       dailyStreak = prefs.getInt('ra_streak') ?? 1;
@@ -113,6 +138,12 @@ class ReasoningProvider extends ChangeNotifier {
       totalQuestionsSolved = prefs.getInt('ra_questions_solved') ?? 0;
       totalCorrectAnswers = prefs.getInt('ra_correct_answers') ?? 0;
       masteredMistakesCount = prefs.getInt('ra_mastered_mistakes') ?? 0;
+      dailyGoalQuestions = prefs.getInt('ra_daily_goal') ?? 20;
+      hapticEnabled = prefs.getBool('ra_haptic') ?? true;
+      autoShowTrick = prefs.getBool('ra_auto_trick') ?? true;
+      timerMultiplier = prefs.getDouble('ra_timer_mult') ?? 1.0;
+      questionFontScale = prefs.getDouble('ra_font_scale') ?? 1.0;
+      _bookmarkedIds = prefs.getStringList('ra_bookmarks') ?? [];
 
       final langCode = prefs.getString('ra_language') ?? 'bi';
       language = AppLanguage.values.firstWhere(
@@ -121,6 +152,11 @@ class ReasoningProvider extends ChangeNotifier {
       );
 
       final todayStr = _todayKey();
+      final savedTodayDate = prefs.getString('ra_today_date');
+      todayQuestionsSolved = savedTodayDate == todayStr
+          ? (prefs.getInt('ra_today_qs') ?? 0)
+          : 0;
+      await prefs.setString('ra_today_date', todayStr);
       final lastActive = prefs.getString('ra_last_active');
       if (lastActive != null && lastActive != todayStr) {
         final lastDate = DateTime.tryParse(lastActive);
@@ -188,7 +224,11 @@ class ReasoningProvider extends ChangeNotifier {
 
   Future<void> cycleLanguage() async {
     final nextIdx = (language.index + 1) % AppLanguage.values.length;
-    language = AppLanguage.values[nextIdx];
+    await setLanguage(AppLanguage.values[nextIdx]);
+  }
+
+  Future<void> setLanguage(AppLanguage next) async {
+    language = next;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('ra_language', language.code);
@@ -255,17 +295,22 @@ class ReasoningProvider extends ChangeNotifier {
     totalGamesPlayed += 1;
     totalQuestionsSolved += result.totalQuestions;
     totalCorrectAnswers += result.correctCount;
+    todayQuestionsSolved += result.totalQuestions;
 
     // Update mistakes
     for (final a in attempts) {
       if (!a.isSkipped && !a.isCorrect) {
-        await ReasoningDatabase.instance.recordMistake(
-          a.question.id,
-          a.question.topicId,
-          a.selectedIndex ?? -1,
-        );
+        try {
+          await ReasoningDatabase.instance.recordMistake(
+            a.question.id,
+            a.question.topicId,
+            a.selectedIndex ?? -1,
+          );
+        } catch (_) {}
       } else if (a.isCorrect && _mistakes.any((m) => m.questionId == a.question.id)) {
-        await ReasoningDatabase.instance.markMistakeMastered(a.question.id);
+        try {
+          await ReasoningDatabase.instance.markMistakeMastered(a.question.id);
+        } catch (_) {}
         masteredMistakesCount += 1;
       }
     }
@@ -290,10 +335,12 @@ class ReasoningProvider extends ChangeNotifier {
       lastPlayed: DateTime.now(),
     );
 
-    await ReasoningDatabase.instance.upsertTopicProgress(updatedTopicProgress);
-    await ReasoningDatabase.instance.recordGameSession(result);
+    try {
+      await ReasoningDatabase.instance.upsertTopicProgress(updatedTopicProgress);
+      await ReasoningDatabase.instance.recordGameSession(result);
+      _mistakes = await ReasoningDatabase.instance.getMistakes();
+    } catch (_) {}
     _topicProgress[topicId] = updatedTopicProgress;
-    _mistakes = await ReasoningDatabase.instance.getMistakes();
 
     // Update Continue Playing
     _continuePlaying.removeWhere((c) => c.topicId == topicId);
@@ -318,6 +365,8 @@ class ReasoningProvider extends ChangeNotifier {
     await prefs.setInt('ra_questions_solved', totalQuestionsSolved);
     await prefs.setInt('ra_correct_answers', totalCorrectAnswers);
     await prefs.setInt('ra_mastered_mistakes', masteredMistakesCount);
+    await prefs.setString('ra_today_date', _todayKey());
+    await prefs.setInt('ra_today_qs', todayQuestionsSolved);
     if (mode == GameModeType.dailyChallenge) {
       dailyChallengeDoneToday = true;
       await prefs.setString('ra_daily_done', _todayKey());
@@ -363,6 +412,160 @@ class ReasoningProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('ra_player_name', playerName);
+  }
+
+  Future<void> updateProfile({
+    required String name,
+    required int avatarIdx,
+    required String exam,
+  }) async {
+    if (name.trim().isNotEmpty) {
+      playerName = name.trim();
+    }
+    avatarIndex = avatarIdx;
+    targetExam = exam;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ra_player_name', playerName);
+    await prefs.setInt('ra_avatar_index', avatarIndex);
+    await prefs.setString('ra_target_exam', targetExam);
+  }
+
+  Future<void> updateSettings({
+    int? dailyGoal,
+    bool? haptic,
+    bool? autoTrick,
+    double? timerMult,
+    double? fontScale,
+  }) async {
+    if (dailyGoal != null) dailyGoalQuestions = dailyGoal;
+    if (haptic != null) hapticEnabled = haptic;
+    if (autoTrick != null) autoShowTrick = autoTrick;
+    if (timerMult != null) timerMultiplier = timerMult;
+    if (fontScale != null) questionFontScale = fontScale;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('ra_daily_goal', dailyGoalQuestions);
+    await prefs.setBool('ra_haptic', hapticEnabled);
+    await prefs.setBool('ra_auto_trick', autoShowTrick);
+    await prefs.setDouble('ra_timer_mult', timerMultiplier);
+    await prefs.setDouble('ra_font_scale', questionFontScale);
+  }
+
+  Future<void> toggleBookmark(String questionId) async {
+    if (_bookmarkedIds.contains(questionId)) {
+      _bookmarkedIds = _bookmarkedIds.where((id) => id != questionId).toList();
+    } else {
+      _bookmarkedIds = [questionId, ..._bookmarkedIds];
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('ra_bookmarks', _bookmarkedIds);
+  }
+
+  Future<void> completeDragDropGame({
+    required String gameId,
+    required int totalRounds,
+    required int correctRounds,
+    required int timeSeconds,
+    required int xpEarned,
+    required int coinsEarned,
+  }) async {
+    totalXp += xpEarned;
+    coins += coinsEarned;
+    totalGamesPlayed += 1;
+    totalQuestionsSolved += totalRounds;
+    totalCorrectAnswers += correctRounds;
+    todayQuestionsSolved += totalRounds;
+
+    final result = GameSessionResult(
+      topicId: gameId,
+      topicTitle: gameId,
+      mode: GameModeType.quickPlay,
+      level: 1,
+      difficulty: DifficultyLevel.medium,
+      attempts: const [],
+      totalTimeSeconds: timeSeconds,
+      xpEarned: xpEarned,
+      coinsEarned: coinsEarned,
+      accuracyBonusXp: 0,
+      speedBonusXp: 0,
+      comboBonusXp: 0,
+      maxCombo: correctRounds,
+      score: totalRounds == 0 ? 0 : ((correctRounds / totalRounds) * 800).round(),
+      unlockedNextLevel: false,
+      recommendedNextLevel: 1,
+      beatPersonalBest: false,
+      completedAt: DateTime.now(),
+    );
+
+    try {
+      await ReasoningDatabase.instance.recordGameSession(result);
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('ra_total_xp', totalXp);
+    await prefs.setInt('ra_coins', coins);
+    await prefs.setInt('ra_games_played', totalGamesPlayed);
+    await prefs.setInt('ra_questions_solved', totalQuestionsSolved);
+    await prefs.setInt('ra_correct_answers', totalCorrectAnswers);
+    await prefs.setString('ra_today_date', _todayKey());
+    await prefs.setInt('ra_today_qs', todayQuestionsSolved);
+    notifyListeners();
+  }
+
+  Future<List<Map<String, dynamic>>> getRecentSessionsSafe({int limit = 15}) async {
+    try {
+      return await ReasoningDatabase.instance.getRecentSessions(limit: limit);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<int> clearImportedQuestions() async {
+    int deleted = 0;
+    try {
+      deleted = await ReasoningDatabase.instance.clearImportedQuestions();
+      _allQuestions = await ReasoningDatabase.instance.getAllQuestions();
+    } catch (_) {
+      _allQuestions = _allQuestions.where((q) => !q.isImported).toList();
+    }
+    notifyListeners();
+    return deleted;
+  }
+
+  Future<void> resetAllProgress() async {
+    totalXp = 0;
+    coins = 50;
+    dailyStreak = 1;
+    totalGamesPlayed = 0;
+    totalQuestionsSolved = 0;
+    totalCorrectAnswers = 0;
+    masteredMistakesCount = 0;
+    dailyChallengeDoneToday = false;
+    todayQuestionsSolved = 0;
+    _topicProgress = {};
+    _mistakes = [];
+    _continuePlaying = [];
+    _bookmarkedIds = [];
+
+    try {
+      await ReasoningDatabase.instance.resetUserProgress();
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('ra_total_xp', 0);
+    await prefs.setInt('ra_coins', 50);
+    await prefs.setInt('ra_streak', 1);
+    await prefs.setInt('ra_games_played', 0);
+    await prefs.setInt('ra_questions_solved', 0);
+    await prefs.setInt('ra_correct_answers', 0);
+    await prefs.setInt('ra_mastered_mistakes', 0);
+    await prefs.setInt('ra_today_qs', 0);
+    await prefs.remove('ra_daily_done');
+    await prefs.remove('ra_continue_playing');
+    await prefs.remove('ra_bookmarks');
+    notifyListeners();
   }
 
   ReasoningQuestion? findQuestionById(String id) {

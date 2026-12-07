@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../reasoning_games/drag_drop_arena_screen.dart';
+import '../reasoning_games/drag_drop_games_tab.dart';
+import '../reasoning_games/drag_drop_puzzle_bank.dart';
 import '../reasoning_games/reasoning_game_screen.dart';
 import '../reasoning_models/game_mode.dart';
 import '../reasoning_models/reasoning_question.dart';
 import '../reasoning_models/reasoning_topic.dart';
+import '../reasoning_progress/bookmarks_screen.dart';
 import '../reasoning_progress/mistake_notebook_screen.dart';
+import '../reasoning_progress/profile_screen.dart';
 import '../reasoning_progress/reasoning_provider.dart';
+import '../reasoning_progress/settings_screen.dart';
 import '../reasoning_widgets/arena_theme.dart';
 import 'excel_import_sheet.dart';
 import 'game_mode_sheet.dart';
@@ -19,6 +25,7 @@ class ReasoningArenaDashboard extends StatefulWidget {
 
 class _ReasoningArenaDashboardState extends State<ReasoningArenaDashboard> {
   final TextEditingController _searchController = TextEditingController();
+  int _tabIndex = 0;
 
   @override
   void dispose() {
@@ -93,11 +100,59 @@ class _ReasoningArenaDashboardState extends State<ReasoningArenaDashboard> {
             onPressed: () => ExcelImportSheet.show(context),
             icon: const Icon(Icons.upload_file_rounded),
           ),
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+            icon: const Icon(Icons.settings_rounded),
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Arena',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.touch_app_outlined),
+            selectedIcon: Icon(Icons.touch_app_rounded),
+            label: 'Drag & Drop',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_stories_outlined),
+            selectedIcon: Icon(Icons.auto_stories_rounded),
+            label: 'Revision',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
         ],
       ),
       body: provider.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : _buildTabBody(context, provider, gridCols),
+    );
+  }
+
+  Widget _buildTabBody(BuildContext context, ReasoningProvider provider, int gridCols) {
+    if (_tabIndex == 1) {
+      return const DragDropGamesTab();
+    }
+    if (_tabIndex == 2) {
+      return _buildRevisionHub(context, provider);
+    }
+    if (_tabIndex == 3) {
+      return const ProfileScreen(showAppBar: false);
+    }
+
+    return RefreshIndicator(
               onRefresh: provider.initialize,
               child: CustomScrollView(
                 slivers: [
@@ -126,6 +181,9 @@ class _ReasoningArenaDashboardState extends State<ReasoningArenaDashboard> {
                   // 2. Daily Reasoning Challenge
                   if (provider.searchQuery.isEmpty)
                     SliverToBoxAdapter(child: _buildDailyChallengeCard(context, provider)),
+                  // 2b. Drag & Drop Reasoning Arcade Showcase
+                  if (provider.searchQuery.isEmpty)
+                    SliverToBoxAdapter(child: _buildDragDropShowcase(context)),
                   // 3. Popular Games
                   if (provider.searchQuery.isEmpty && provider.selectedCategory == null)
                     SliverToBoxAdapter(child: _buildPopularGames(context, provider)),
@@ -202,7 +260,208 @@ class _ReasoningArenaDashboardState extends State<ReasoningArenaDashboard> {
                   const SliverToBoxAdapter(child: SizedBox(height: 30)),
                 ],
               ),
+            );
+  }
+
+  Widget _buildDragDropShowcase(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(
+            children: [
+              const Text(
+                'Drag & Drop Games',
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: ArenaTheme.primaryPurple.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'NEW',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: ArenaTheme.primaryPurple,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => setState(() => _tabIndex = 1),
+                child: const Text('See All'),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 118,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            itemCount: DragDropGameType.values.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, idx) {
+              final game = DragDropGameType.values[idx];
+              return GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => DragDropArenaScreen(gameType: game)),
+                ),
+                child: Container(
+                  width: 168,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: game.color.withOpacity(0.35)),
+                    boxShadow: ArenaTheme.cardShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 17,
+                            backgroundColor: game.color.withOpacity(0.12),
+                            child: Icon(game.icon, color: game.color, size: 18),
+                          ),
+                          const Spacer(),
+                          Icon(Icons.touch_app_rounded, size: 16, color: game.color),
+                        ],
+                      ),
+                      const Spacer(),
+                      Text(
+                        game.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRevisionHub(BuildContext context, ReasoningProvider provider) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: ArenaTheme.heroGradient,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: ArenaTheme.cardShadow,
+          ),
+          child: Row(
+            children: [
+              const CircleAvatar(
+                radius: 25,
+                backgroundColor: Colors.white24,
+                child: Icon(Icons.auto_stories_rounded, color: Colors.white, size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Revision & Study Hub',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Daily Goal: ${provider.todayQuestionsSolved}/${provider.dailyGoalQuestions} Qs • ${provider.targetExam} Prep',
+                      style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _hubTile(
+                context,
+                icon: Icons.menu_book_rounded,
+                color: ArenaTheme.error,
+                title: 'Mistake Notebook',
+                subtitle: '${provider.mistakes.length} pending mistakes',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MistakeNotebookScreen()),
+                ),
+              ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _hubTile(
+                context,
+                icon: Icons.bookmark_rounded,
+                color: ArenaTheme.primaryPurple,
+                title: 'Saved Bookmarks',
+                subtitle: '${provider.bookmarkedIds.length} saved questions',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BookmarksScreen()),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _buildLeaderboard(provider),
+        _buildAchievements(provider),
+      ],
+    );
+  }
+
+  Widget _hubTile(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: ArenaTheme.borderLight),
+          boxShadow: ArenaTheme.cardShadow,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: color.withOpacity(0.12),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(height: 10),
+            Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(subtitle, style: const TextStyle(fontSize: 11.5, color: ArenaTheme.textMuted)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -279,7 +538,7 @@ class _ReasoningArenaDashboardState extends State<ReasoningArenaDashboard> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _heroStat('Games', '${ReasoningTopicsCatalog.allTopics.length}'),
-              _heroStat('Levels', '${provider.totalCompletedLevels}'),
+              _heroStat('Today', '${provider.todayQuestionsSolved}/${provider.dailyGoalQuestions}'),
               _heroStat('XP', '${provider.totalXp}'),
               _heroStat('Accuracy', '${provider.overallAccuracy.round()}%'),
               _heroStat('Coins', '${provider.coins}'),

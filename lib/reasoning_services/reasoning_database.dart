@@ -249,4 +249,18 @@ class ReasoningDatabase {
     final db = await database;
     return db.query('game_sessions', orderBy: 'completed_at DESC', limit: limit);
   }
+
+  Future<int> clearImportedQuestions() async {
+    final db = await database;
+    return db.delete('questions', where: 'is_imported = 1');
+  }
+
+  Future<void> resetUserProgress() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('topic_progress');
+      await txn.delete('mistake_notebook');
+      await txn.delete('game_sessions');
+    });
+  }
 }

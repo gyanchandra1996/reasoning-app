@@ -126,6 +126,7 @@ enum GameMechanic {
   paperFold,
   figureStudio,
   matrixGrid,
+  dragDropOrder,
   interactiveArena,
 }
 
@@ -231,7 +232,7 @@ class ReasoningTopicsCatalog {
       titleHi: 'क्रम व्यवस्था',
       subtitle: 'Position & rank calculations',
       icon: Icons.format_list_numbered_rounded,
-      mechanic: GameMechanic.interactiveArena,
+      mechanic: GameMechanic.dragDropOrder,
     ),
     ReasoningTopic(
       id: 'alphabet_test',
@@ -249,7 +250,7 @@ class ReasoningTopicsCatalog {
       titleHi: 'शब्दकोश क्रम',
       subtitle: 'Arrange words alphabetically',
       icon: Icons.menu_book_rounded,
-      mechanic: GameMechanic.interactiveArena,
+      mechanic: GameMechanic.dragDropOrder,
     ),
     ReasoningTopic(
       id: 'word_formation',

@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:reasoning_arena/reasoning_dashboard/reasoning_arena_dashboard.dart';
+import 'package:reasoning_arena/reasoning_games/drag_drop_arena_screen.dart';
+import 'package:reasoning_arena/reasoning_games/drag_drop_puzzle_bank.dart';
 import 'package:reasoning_arena/reasoning_games/reasoning_game_screen.dart';
 import 'package:reasoning_arena/reasoning_models/game_mode.dart';
 import 'package:reasoning_arena/reasoning_models/game_session_result.dart';
 import 'package:reasoning_arena/reasoning_models/reasoning_question.dart';
 import 'package:reasoning_arena/reasoning_models/reasoning_topic.dart';
 import 'package:reasoning_arena/reasoning_progress/reasoning_provider.dart';
+import 'package:reasoning_arena/reasoning_progress/settings_screen.dart';
 import 'package:reasoning_arena/reasoning_services/master_excel_service.dart';
 import 'package:reasoning_arena/reasoning_services/reasoning_game_engine.dart';
 import 'package:reasoning_arena/reasoning_services/reasoning_question_bank.dart';
@@ -199,5 +202,138 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Solution & Explanation'), findsOneWidget);
+  });
+
+  test('DragDropPuzzleBank has 5 valid bilingual rounds for every game type', () {
+    for (final type in DragDropGameType.values) {
+      final rounds = DragDropPuzzleBank.roundsFor(type);
+      expect(rounds.length, 5, reason: 'Expected 5 rounds for ${type.name}');
+      for (final r in rounds) {
+        expect(r.prompt.isNotEmpty, true);
+        expect(r.promptHi.isNotEmpty, true);
+        expect(r.hint.isNotEmpty, true);
+        expect(r.explanation.isNotEmpty, true);
+      }
+    }
+  });
+
+  test('Provider persists profile, settings, bookmarks, and drag-drop rewards', () async {
+    SharedPreferences.setMockInitialValues({});
+    final provider = ReasoningProvider();
+    await provider.initialize();
+
+    await provider.updateProfile(name: 'Gyan', avatarIdx: 3, exam: 'Banking');
+    expect(provider.playerName, 'Gyan');
+    expect(provider.avatarIndex, 3);
+    expect(provider.targetExam, 'Banking');
+
+    await provider.updateSettings(
+      dailyGoal: 30,
+      haptic: false,
+      autoTrick: false,
+      timerMult: 1.5,
+      fontScale: 1.15,
+    );
+    expect(provider.dailyGoalQuestions, 30);
+    expect(provider.hapticEnabled, false);
+    expect(provider.autoShowTrick, false);
+    expect(provider.timerMultiplier, 1.5);
+    expect(provider.questionFontScale, 1.15);
+
+    final firstQ = ReasoningQuestionBank.builtInQuestions.first;
+    await provider.toggleBookmark(firstQ.id);
+    expect(provider.isBookmarked(firstQ.id), true);
+    expect(provider.bookmarkedQuestions.length, 1);
+
+    await provider.completeDragDropGame(
+      gameId: 'dd_rankSorter',
+      totalRounds: 5,
+      correctRounds: 4,
+      timeSeconds: 45,
+      xpEarned: 80,
+      coinsEarned: 25,
+    );
+    expect(provider.totalXp, 80);
+    expect(provider.coins, 75);
+    expect(provider.todayQuestionsSolved, 5);
+
+    await provider.resetAllProgress();
+    expect(provider.totalXp, 0);
+    expect(provider.bookmarkedIds.isEmpty, true);
+  });
+
+  testWidgets('Dashboard navigates to Drag & Drop, Profile, and Settings screens', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final provider = ReasoningProvider();
+    await provider.initialize();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReasoningProvider>.value(
+        value: provider,
+        child: const MaterialApp(
+          home: ReasoningArenaDashboard(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.touch_app_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Drag & Drop Reasoning Games'), findsOneWidget);
+    expect(find.text('Rank & Sequence Sorter'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.person_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Daily Practice Goal'), findsOneWidget);
+    expect(find.text('Category Mastery Breakdown'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('Settings & Preferences'), findsOneWidget);
+    expect(find.text('Haptic Feedback'), findsOneWidget);
+  });
+
+  testWidgets('DragDropArenaScreen allows placing items and checking Rank Sorter', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final provider = ReasoningProvider();
+    await provider.initialize();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReasoningProvider>.value(
+        value: provider,
+        child: const MaterialApp(
+          home: DragDropArenaScreen(gameType: DragDropGameType.rankSorter),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Rank & Sequence Sorter'), findsOneWidget);
+    expect(find.text('Check Answer'), findsOneWidget);
+
+    // Place all 5 items in exact order via tap-to-slot
+    final order = ['Seed', 'Plant', 'Tree', 'Flower', 'Fruit'];
+    for (int i = 0; i < order.length; i++) {
+      await tester.tap(find.text(order[i]));
+      await tester.pump();
+      await tester.tap(find.text('Drop item here').first);
+      await tester.pump();
+    }
+
+    await tester.tap(find.text('Check Answer'));
+    await tester.pump();
+    expect(find.text('Perfect Match! +15 XP'), findsOneWidget);
   });
 }
